@@ -297,20 +297,20 @@ async function renderTicketCanvas(booking: BookingRecord, facility?: Facility): 
   ctx.stroke();
 
   // Detail grid (left side)
-  const drawField = (label: string, val: string, x: number, y: number) => {
+  const drawField = (label: string, val: string, x: number, y: number, maxWidth = 380) => {
     ctx.fillStyle = '#64748b';
     ctx.font = '600 14px "DM Sans", sans-serif';
-    ctx.fillText(label.toUpperCase(), x, y);
+    ctx.fillText(label.toUpperCase(), x, y, maxWidth);
     ctx.fillStyle = '#0f172a';
     ctx.font = '600 22px "DM Sans", sans-serif';
-    ctx.fillText(val.slice(0, 36), x, y + 32);
+    ctx.fillText(val, x, y + 32, maxWidth);
   };
 
-  drawField('Startup Name', booking.tenantName, 56, 354);
-  drawField('Startup ID', booking.tenantId, 460, 354);
-  drawField('Phone Number', booking.tenantPhone || '—', 56, 446);
-  drawField('Gmail', booking.tenantEmail || '—', 460, 446);
-  drawField('Booking Date', formatReadableDate(booking.date), 56, 538);
+  drawField('Startup Name', booking.tenantName, 56, 354, 384);
+  drawField('Startup ID', booking.tenantId, 460, 354, 380);
+  drawField('Phone Number', booking.tenantPhone || '—', 56, 446, 384);
+  drawField('Gmail', booking.tenantEmail || '—', 460, 446, 380);
+  drawField('Booking Date', formatReadableDate(booking.date), 56, 538, 384);
   drawField(
     'Booking Slot (IST)',
     `${formatTime12h(booking.startTime)} – ${formatTime12h(booking.endTime)} (${formatDuration(
@@ -318,7 +318,8 @@ async function renderTicketCanvas(booking: BookingRecord, facility?: Facility): 
       booking.endTime
     )})`,
     460,
-    538
+    538,
+    380
   );
 
   // QR Verification Box (right column)
