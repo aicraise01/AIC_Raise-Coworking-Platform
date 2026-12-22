@@ -179,7 +179,7 @@ export function AppShell({ breadcrumb, title, subtitle, primaryAction, children 
     <div className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 flex">
       {/* Desktop Sidebar */}
       <aside className="hidden lg:flex lg:w-64 lg:flex-col lg:fixed lg:inset-y-0 bg-white dark:bg-slate-900 border-r border-slate-200 dark:border-slate-800 no-print">
-        <div className="h-16 px-4 flex items-center justify-between border-b border-slate-200 dark:border-slate-800">
+        <div className="h-16 px-4 flex items-center border-b border-slate-200 dark:border-slate-800">
           <Link
             to={isAdmin ? '/admin' : '/tenant'}
             className="flex items-center shrink-0 dark:bg-white dark:rounded-lg dark:px-2 dark:py-0.5"
@@ -188,18 +188,9 @@ export function AppShell({ breadcrumb, title, subtitle, primaryAction, children 
             <img
               src="/assets/aistudio/AIC_Rathinam__1__c167b52f.png"
               alt="AIC RAISE"
-              className="h-7 w-auto max-w-[155px] object-contain"
+              className="h-8 w-auto max-w-[190px] object-contain"
             />
           </Link>
-          <span
-            className={`text-[11px] font-mono font-semibold px-1.5 py-0.5 border rounded ${
-              environment === 'TESTING'
-                ? 'border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300'
-                : 'border-emerald-300 dark:border-emerald-700 bg-emerald-50 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300'
-            }`}
-          >
-            {environment}
-          </span>
         </div>
 
         <div className="flex-1 overflow-y-auto">{renderNavLinks()}</div>
@@ -278,7 +269,7 @@ export function AppShell({ breadcrumb, title, subtitle, primaryAction, children 
                   {session.displayName}
                 </p>
                 <p className="text-xs text-slate-500 dark:text-slate-400 truncate">
-                  {session.organization} · {environment}
+                  {session.organization}
                 </p>
               </div>
               <button
