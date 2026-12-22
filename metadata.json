@@ -1,0 +1,6 @@
+{
+  "name": "AIC RAISE Facility Booking",
+  "description": "Shared facility booking, availability scheduling, confirmation ticketing, and administrative governance platform for AIC RAISE tenants and administrators.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
