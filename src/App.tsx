@@ -16,7 +16,9 @@ import { AdminFacilitiesPage } from './pages/AdminFacilitiesPage';
 import { AdminReportsPage } from './pages/AdminReportsPage';
 import { AdminAuditLogsPage } from './pages/AdminAuditLogsPage';
 import { AdminSettingsPage } from './pages/AdminSettingsPage';
-import { AdminRegistrationRequestsPage } from './pages/AdminRegistrationRequestsPage';
+import { TenantSettingsPage } from './pages/TenantSettingsPage';
+import { FlagConcernPage } from './pages/FlagConcernPage';
+import { AdminConcernsPage } from './pages/AdminConcernsPage';
 import { AdminCancellationRequestsPage } from './pages/AdminCancellationRequestsPage';
 import { TicketDownloadPage } from './pages/TicketDownloadPage';
 import { isAuthorizedActiveSession } from './services/platformService';
@@ -100,6 +102,22 @@ export default function App() {
               </RequireAuth>
             }
           />
+          <Route
+            path="/settings"
+            element={
+              <RequireAuth allowedRole="tenant">
+                <TenantSettingsPage />
+              </RequireAuth>
+            }
+          />
+          <Route
+            path="/concerns"
+            element={
+              <RequireAuth allowedRole="tenant">
+                <FlagConcernPage />
+              </RequireAuth>
+            }
+          />
 
           {/* Shared Authenticated Routes */}
           <Route
@@ -137,18 +155,18 @@ export default function App() {
             }
           />
           <Route
-            path="/admin/registrations"
-            element={
-              <RequireAuth allowedRole="admin">
-                <AdminRegistrationRequestsPage />
-              </RequireAuth>
-            }
-          />
-          <Route
             path="/admin/cancellations"
             element={
               <RequireAuth allowedRole="admin">
                 <AdminCancellationRequestsPage />
+              </RequireAuth>
+            }
+          />
+          <Route
+            path="/admin/concerns"
+            element={
+              <RequireAuth allowedRole="admin">
+                <AdminConcernsPage />
               </RequireAuth>
             }
           />
@@ -197,14 +215,6 @@ export default function App() {
             element={
               <RequireAuth allowedRole="admin">
                 <AdminSettingsPage />
-              </RequireAuth>
-            }
-          />
-          <Route
-            path="/admin/settings/storage"
-            element={
-              <RequireAuth allowedRole="admin">
-                <AdminSettingsPage initialTab="storage" />
               </RequireAuth>
             }
           />

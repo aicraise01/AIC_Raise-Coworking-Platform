@@ -9,7 +9,8 @@ export type EmailEventType =
   | 'cancellation_received'
   | 'cancellation_approved'
   | 'cancellation_rejected'
-  | 'password_reset';
+  | 'password_reset'
+  | 'concern_submitted';
 
 export type ProviderDeliveryState =
   | 'accepted'
@@ -373,6 +374,16 @@ function renderEmailContent(
         `Hello ${contact},`,
         `Use this 6-digit verification code to reset your AIC RAISE password: ${code}`,
         'This code expires in 15 minutes. If you did not request a reset, ignore this email.',
+      ];
+      break;
+    case 'concern_submitted':
+      subject = `AIC RAISE – New Concern Ticket (${reqId}) · ${data.category || 'General'}`;
+      heading = 'New Startup Concern Ticket';
+      paragraphs = [
+        `A new concern ticket (${reqId}) has been raised by ${company} (${data.senderEmail || 'unknown email'}).`,
+        `Related to: ${data.category || 'Other / General'}`,
+        `Message: ${reason}`,
+        'You can review and close this ticket from the AIC RAISE Admin Dashboard.',
       ];
       break;
   }

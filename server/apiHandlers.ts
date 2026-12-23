@@ -3,7 +3,6 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import {
   CONTROLLED_STARTUP_ACCESS_ENABLED,
   findAuthorizedStartupByEmail,
-  isAuthorizedStartupEmail,
   resolveInitialStartupSecret,
 } from './authorizedStartups.js';
 import {
@@ -33,10 +32,12 @@ import {
 } from './securityCore.js';
 import { isSupabaseConfigured } from './supabaseClient.js';
 import { supabaseDbService, type StoredAdminRecord } from './supabaseDbService.js';
-import type {
-  AuditLogEntry,
+import {
+  DEFAULT_CONCERN_NOTIFICATION_EMAIL,
+  type AuditLogEntry,
   BookingRecord,
   CancellationRequestRecord,
+  ConcernTicketRecord,
   EmailDispatchLogEntry,
   EnvironmentMode,
   Facility,
@@ -681,13 +682,6 @@ export async function handleAuthRoute(req: ExtendedRequest, res: ServerResponse)
           sendJson(res, 401, { ok: false, error: 'Tenant account not found.' });
           return;
         }
-        if (CONTROLLED_STARTUP_ACCESS_ENABLED && !isAuthorizedStartupEmail(tenant.email)) {
-          sendJson(res, 403, {
-            ok: false,
-            error: 'Access restricted to authorized AIC RAISE startup accounts.',
-          });
-          return;
-        }
         if (
           (!CONTROLLED_STARTUP_ACCESS_ENABLED && !tenant.emailVerified) ||
           tenant.status !== 'active' ||
@@ -1186,13 +1180,6 @@ export async function handleAuthRoute(req: ExtendedRequest, res: ServerResponse)
         sendJson(res, 404, { ok: false, error: 'Startup account not found.' });
         return;
       }
-      if (CONTROLLED_STARTUP_ACCESS_ENABLED && !isAuthorizedStartupEmail(storedTenant.email)) {
-        sendJson(res, 403, {
-          ok: false,
-          error: 'Access restricted to authorized AIC RAISE startup accounts.',
-        });
-        return;
-      }
       if (
         storedTenant.status !== 'active' ||
         storedTenant.adminApprovalStatus !== 'approved' ||
@@ -1349,13 +1336,6 @@ export async function handleAuthRoute(req: ExtendedRequest, res: ServerResponse)
       sendJson(res, 400, { ok: false, error: 'A valid registered startup email is required.' });
       return;
     }
-    if (CONTROLLED_STARTUP_ACCESS_ENABLED && !isAuthorizedStartupEmail(email)) {
-      sendJson(res, 403, {
-        ok: false,
-        error: 'Access restricted. Only authorized AIC RAISE startup accounts may sign in.',
-      });
-      return;
-    }
 
     if (!isSupabaseConfigured()) {
       sendJson(res, 503, {
@@ -1452,21 +1432,6 @@ export async function handleAuthRoute(req: ExtendedRequest, res: ServerResponse)
         ok: false,
         retryAfterSeconds: acctLimit.retryAfterSeconds,
         error: `Too many failed sign-in attempts. Please wait ${acctLimit.retryAfterSeconds} seconds and try again.`,
-      });
-      return;
-    }
-
-    if (CONTROLLED_STARTUP_ACCESS_ENABLED && !isAuthorizedStartupEmail(identifier)) {
-      consumeSlidingWindowLimit(
-        loginFailureBuckets,
-        acctKey,
-        LOGIN_RATE_WINDOW_MS,
-        LOGIN_MAX_FAILURES_PER_ACCOUNT,
-        true
-      );
-      sendJson(res, 403, {
-        ok: false,
-        error: 'Access restricted. Only authorized AIC RAISE startup accounts may sign in.',
       });
       return;
     }
@@ -2883,13 +2848,6 @@ export async function handleAdminRoute(req: ExtendedRequest, res: ServerResponse
           });
           return;
         }
-        if (isApprove && CONTROLLED_STARTUP_ACCESS_ENABLED && !isAuthorizedStartupEmail(existing.officialEmail)) {
-          sendJson(res, 403, {
-            ok: false,
-            error: 'Unauthorized startup approvals are disabled during controlled onboarding.',
-          });
-          return;
-        }
         if (isApprove && !existing.emailVerified) {
           sendJson(res, 400, {
             ok: false,
@@ -2991,14 +2949,6 @@ export async function handleAdminRoute(req: ExtendedRequest, res: ServerResponse
   }
 
   if (action === 'create-tenant') {
-    if (CONTROLLED_STARTUP_ACCESS_ENABLED) {
-      sendJson(res, 403, {
-        ok: false,
-        error:
-          'New startup account creation is disabled. Only the five authorized AIC RAISE startups are permitted.',
-      });
-      return;
-    }
     if (!isSupabaseConfigured()) {
       sendJson(res, 503, { ok: false, error: 'Database backend is not configured.' });
       return;
@@ -3050,6 +3000,9 @@ export async function handleAdminRoute(req: ExtendedRequest, res: ServerResponse
         tenantId
       );
 
+      const mustChangePassword =
+        typeof body.mustChangePassword === 'boolean' ? body.mustChangePassword : true;
+
       const created = await supabaseDbService.upsertTenant(envMode, {
         id: tenantId,
         companyName,
@@ -3064,6 +3017,7 @@ export async function handleAdminRoute(req: ExtendedRequest, res: ServerResponse
         emailVerified: true,
         adminApprovalStatus: 'approved',
         bookingAccessEnabled: true,
+        mustChangePassword,
         status: 'active',
         createdAt: nowIso,
         updatedAt: nowIso,
@@ -3142,13 +3096,6 @@ export async function handleAdminRoute(req: ExtendedRequest, res: ServerResponse
       }
       if (email === getDesignatedSuperAdminEmail()) {
         sendJson(res, 403, { ok: false, error: 'This email is reserved for Super Admin access.' });
-        return;
-      }
-      if (CONTROLLED_STARTUP_ACCESS_ENABLED && email && !isAuthorizedStartupEmail(email)) {
-        sendJson(res, 403, {
-          ok: false,
-          error: 'Only authorized startup email addresses are permitted during controlled onboarding.',
-        });
         return;
       }
       if (email && email !== existing.email.toLowerCase()) {
@@ -3507,13 +3454,6 @@ export async function handleBookingsRoute(
         sendJson(res, 401, { ok: false, error: 'Startup account not found.' });
         return;
       }
-      if (CONTROLLED_STARTUP_ACCESS_ENABLED && !isAuthorizedStartupEmail(activeTenant.email)) {
-        sendJson(res, 403, {
-          ok: false,
-          error: 'Access restricted to authorized AIC RAISE startup accounts.',
-        });
-        return;
-      }
       if (
         activeTenant.status !== 'active' ||
         activeTenant.adminApprovalStatus !== 'approved' ||
@@ -3546,6 +3486,15 @@ export async function handleBookingsRoute(
     const envMode = activeEnvForSession;
     try {
       const { settings, facilities } = await supabaseDbService.ensureBasePlatformSeed(envMode);
+
+      if (action === 'concerns') {
+        const tickets = await supabaseDbService.listConcernTickets(
+          envMode,
+          claims.role === 'admin' ? undefined : claims.userId
+        );
+        sendJson(res, 200, { ok: true, tickets });
+        return;
+      }
 
       if (action === 'bootstrap') {
         const isAdmin = claims.role === 'admin';
@@ -4453,6 +4402,86 @@ export async function handleBookingsRoute(
       return;
     }
 
+    if (action === 'create-concern') {
+      const category = typeof body.category === 'string' ? body.category.trim() : '';
+      const message = typeof body.message === 'string' ? body.message.trim() : '';
+      if (!category) {
+        sendJson(res, 400, { ok: false, error: 'Please select what your concern is related to.' });
+        return;
+      }
+      if (message.length < 5) {
+        sendJson(res, 400, { ok: false, error: 'Please describe your concern (at least 5 characters).' });
+        return;
+      }
+      const nowIso = new Date().toISOString();
+      const ticket: ConcernTicketRecord = {
+        id: makeShortId('TCK'),
+        tenantId: claims.userId,
+        tenantName: claims.organization || claims.displayName || 'Startup',
+        tenantEmail: claims.email,
+        category: category.slice(0, 80),
+        message: message.slice(0, 4000),
+        status: 'open',
+        createdAt: nowIso,
+      };
+      const saved = await supabaseDbService.createConcernTicket(envMode, ticket);
+
+      const recipient =
+        settings.concernNotificationEmail?.trim().toLowerCase() || DEFAULT_CONCERN_NOTIFICATION_EMAIL;
+      const emailResult = await sendTransactionalEmail({
+        to: recipient,
+        eventType: 'concern_submitted',
+        data: {
+          requestId: saved.id,
+          companyName: saved.tenantName,
+          senderEmail: saved.tenantEmail,
+          category: saved.category,
+          reason: saved.message,
+        },
+      });
+      await safeRecordEmailLog(
+        envMode,
+        recipient,
+        'concern_submitted',
+        emailResult.subject,
+        emailResult.deliveryStatus,
+        emailResult.detail
+      );
+
+      sendJson(res, 201, { ok: true, ticket: saved, emailResult });
+      return;
+    }
+
+    if (action === 'close-concern') {
+      const ticketId = typeof body.ticketId === 'string' ? body.ticketId.trim() : '';
+      if (!ticketId) {
+        sendJson(res, 400, { ok: false, error: 'Ticket ID is required.' });
+        return;
+      }
+      const existing = await supabaseDbService.getConcernTicketById(envMode, ticketId);
+      if (!existing) {
+        sendJson(res, 404, { ok: false, error: 'Concern ticket not found.' });
+        return;
+      }
+      if (claims.role === 'tenant') {
+        if (existing.tenantId !== claims.userId) {
+          sendJson(res, 403, { ok: false, error: 'You can only close your own concern tickets.' });
+          return;
+        }
+        // Startups can immediately delete/close their own ticket with no admin permission required
+        await supabaseDbService.deleteConcernTicket(envMode, ticketId);
+        sendJson(res, 200, { ok: true, deleted: true, ticketId });
+        return;
+      }
+      const updated = await supabaseDbService.closeConcernTicketByAdmin(
+        envMode,
+        ticketId,
+        claims.displayName || 'AIC RAISE Admin'
+      );
+      sendJson(res, 200, { ok: true, deleted: false, ticket: updated });
+      return;
+    }
+
     if (action === 'update-settings') {
       if (claims.role !== 'admin') {
         sendJson(res, 403, { ok: false, error: 'Administrator authorization required.' });
@@ -4469,6 +4498,10 @@ export async function handleBookingsRoute(
       const bookingIntervalMinutes = Number(body.bookingIntervalMinutes) === 60 ? 60 : 30;
       const maxBookingHours = Number(body.maxBookingHours);
       const applyHoursToAllFacilities = body.applyHoursToAllFacilities === true;
+      const concernNotificationEmail =
+        typeof body.concernNotificationEmail === 'string' && body.concernNotificationEmail.trim()
+          ? body.concernNotificationEmail.trim().toLowerCase()
+          : settings.concernNotificationEmail || DEFAULT_CONCERN_NOTIFICATION_EMAIL;
 
       const startMin = parseTimeToMinutes(defaultOperatingStart);
       const endMin = parseTimeToMinutes(defaultOperatingEnd);
@@ -4480,6 +4513,10 @@ export async function handleBookingsRoute(
         sendJson(res, 400, { ok: false, error: 'Max booking hours must be between 1 and 12.' });
         return;
       }
+      if (!isValidEmail(concernNotificationEmail)) {
+        sendJson(res, 400, { ok: false, error: 'Enter a valid concern notification email address.' });
+        return;
+      }
 
       const nowIso = new Date().toISOString();
       const nextSettings: SystemSettings = {
@@ -4488,6 +4525,7 @@ export async function handleBookingsRoute(
         defaultOperatingEnd,
         bookingIntervalMinutes,
         maxBookingHours: Math.floor(maxBookingHours),
+        concernNotificationEmail,
         updatedAt: nowIso,
         updatedBy: claims.displayName || 'AIC RAISE Super Admin',
       };
@@ -4595,10 +4633,6 @@ export async function handleNotificationsRoute(
     const claims = verifySessionToken(req.headers.authorization);
     if (!claims) {
       sendJson(res, 401, { error: 'Authenticated session required for email dispatch.' });
-      return;
-    }
-    if (claims.role === 'tenant' && CONTROLLED_STARTUP_ACCESS_ENABLED && !isAuthorizedStartupEmail(claims.email)) {
-      sendJson(res, 403, { error: 'Access restricted to authorized AIC RAISE startup accounts.' });
       return;
     }
     if (claims.mustChangePassword === true) {

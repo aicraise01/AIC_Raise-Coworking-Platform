@@ -14,9 +14,13 @@ CREATE TABLE IF NOT EXISTS public.system_settings (
   default_operating_end TEXT NOT NULL DEFAULT '18:00',
   booking_interval_minutes INTEGER NOT NULL DEFAULT 30 CHECK (booking_interval_minutes IN (30, 60)),
   max_booking_hours INTEGER NOT NULL DEFAULT 8 CHECK (max_booking_hours BETWEEN 1 AND 12),
+  concern_notification_email TEXT NOT NULL DEFAULT 'srineshgopalakrishnan01@gmail.com',
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   updated_by TEXT NOT NULL
 );
+
+ALTER TABLE public.system_settings
+  ADD COLUMN IF NOT EXISTS concern_notification_email TEXT NOT NULL DEFAULT 'srineshgopalakrishnan01@gmail.com';
 
 -- 2. Facilities
 CREATE TABLE IF NOT EXISTS public.facilities (
@@ -317,6 +321,23 @@ CREATE TABLE IF NOT EXISTS public.audit_logs (
   PRIMARY KEY (env_mode, id)
 );
 
+-- 13. Startup Concern Tickets ("Flag a Concern")
+CREATE TABLE IF NOT EXISTS public.concern_tickets (
+  env_mode TEXT NOT NULL CHECK (env_mode IN ('TESTING', 'DEPLOYMENT')),
+  id TEXT NOT NULL,
+  tenant_id TEXT NOT NULL,
+  tenant_name TEXT NOT NULL,
+  tenant_email TEXT NOT NULL,
+  category TEXT NOT NULL,
+  message TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'closed')),
+  closed_by_role TEXT CHECK (closed_by_role IS NULL OR closed_by_role IN ('tenant', 'admin')),
+  closed_by_name TEXT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  closed_at TIMESTAMPTZ,
+  PRIMARY KEY (env_mode, id)
+);
+
 -- ============================================================================
 -- Performance Indexes
 -- ============================================================================
@@ -338,6 +359,8 @@ CREATE INDEX IF NOT EXISTS idx_otp_env_email_created
   ON public.otp_verifications (env_mode, email, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_audit_env_timestamp
   ON public.audit_logs (env_mode, timestamp DESC);
+CREATE INDEX IF NOT EXISTS idx_concerns_env_status_created
+  ON public.concern_tickets (env_mode, status, created_at DESC);
 
 -- ============================================================================
 -- Row Level Security (RLS) & Strict Access Hardening
@@ -364,7 +387,8 @@ BEGIN
     'tenant_notifications',
     'email_logs',
     'otp_verifications',
-    'audit_logs'
+    'audit_logs',
+    'concern_tickets'
   ]
   LOOP
     EXECUTE format('ALTER TABLE public.%I ENABLE ROW LEVEL SECURITY;', tbl);

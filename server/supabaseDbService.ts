@@ -1,17 +1,19 @@
-import type {
-  AdminAccount,
-  AuditLogEntry,
-  BookingRecord,
-  CancellationRequestRecord,
-  EmailDispatchLogEntry,
-  EnvironmentMode,
-  Facility,
-  OverrideRecord,
-  SystemSettings,
-  TenantAccount,
-  TenantNotificationRecord,
-  TenantRegistrationRequestRecord,
-  TenantStatus,
+import {
+  DEFAULT_CONCERN_NOTIFICATION_EMAIL,
+  type AdminAccount,
+  type AuditLogEntry,
+  type BookingRecord,
+  type CancellationRequestRecord,
+  type ConcernTicketRecord,
+  type EmailDispatchLogEntry,
+  type EnvironmentMode,
+  type Facility,
+  type OverrideRecord,
+  type SystemSettings,
+  type TenantAccount,
+  type TenantNotificationRecord,
+  type TenantRegistrationRequestRecord,
+  type TenantStatus,
 } from '../src/types/booking.js';
 import { AUTHORIZED_STARTUPS, resolveInitialStartupSecret } from './authorizedStartups.js';
 import { hashPasswordScrypt, verifyPasswordScrypt } from './securityCore.js';
@@ -216,40 +218,55 @@ export const supabaseDbService = {
     const db = requireSupabaseAdminClient();
     const { data, error } = await db
       .from('system_settings')
-      .select(
-        'timezone,default_operating_start,default_operating_end,booking_interval_minutes,max_booking_hours,updated_at,updated_by'
-      )
+      .select('*')
       .eq('env_mode', envMode)
       .maybeSingle();
     if (error) throwDbError('getSystemSettings', error);
     if (!data) return null;
+    const row = data as Record<string, unknown>;
     return {
       timezone: 'Asia/Kolkata',
-      defaultOperatingStart: String(data.default_operating_start),
-      defaultOperatingEnd: String(data.default_operating_end),
-      bookingIntervalMinutes: Number(data.booking_interval_minutes) === 60 ? 60 : 30,
-      maxBookingHours: Number(data.max_booking_hours),
-      updatedAt: String(data.updated_at),
-      updatedBy: String(data.updated_by),
+      defaultOperatingStart: String(row.default_operating_start),
+      defaultOperatingEnd: String(row.default_operating_end),
+      bookingIntervalMinutes: Number(row.booking_interval_minutes) === 60 ? 60 : 30,
+      maxBookingHours: Number(row.max_booking_hours),
+      concernNotificationEmail:
+        typeof row.concern_notification_email === 'string' && row.concern_notification_email.trim()
+          ? row.concern_notification_email.trim()
+          : DEFAULT_CONCERN_NOTIFICATION_EMAIL,
+      updatedAt: String(row.updated_at),
+      updatedBy: String(row.updated_by),
     };
   },
 
   async upsertSystemSettings(envMode: EnvironmentMode, settings: SystemSettings): Promise<void> {
     const db = requireSupabaseAdminClient();
-    const { error } = await db.from('system_settings').upsert(
-      {
-        env_mode: envMode,
-        timezone: settings.timezone,
-        default_operating_start: settings.defaultOperatingStart,
-        default_operating_end: settings.defaultOperatingEnd,
-        booking_interval_minutes: settings.bookingIntervalMinutes,
-        max_booking_hours: settings.maxBookingHours,
-        updated_at: settings.updatedAt,
-        updated_by: settings.updatedBy,
-      },
-      { onConflict: 'env_mode' }
-    );
-    if (error) throwDbError('upsertSystemSettings', error);
+    const concernEmail =
+      settings.concernNotificationEmail?.trim().toLowerCase() || DEFAULT_CONCERN_NOTIFICATION_EMAIL;
+    const basePayload = {
+      env_mode: envMode,
+      timezone: settings.timezone,
+      default_operating_start: settings.defaultOperatingStart,
+      default_operating_end: settings.defaultOperatingEnd,
+      booking_interval_minutes: settings.bookingIntervalMinutes,
+      max_booking_hours: settings.maxBookingHours,
+      updated_at: settings.updatedAt,
+      updated_by: settings.updatedBy,
+    };
+    const { error } = await db
+      .from('system_settings')
+      .upsert({ ...basePayload, concern_notification_email: concernEmail }, { onConflict: 'env_mode' });
+    if (error) {
+      // Fallback if concern_notification_email column has not been migrated in Supabase yet
+      if (String(error.message || '').toLowerCase().includes('concern_notification_email')) {
+        const { error: fbErr } = await db
+          .from('system_settings')
+          .upsert(basePayload, { onConflict: 'env_mode' });
+        if (fbErr) throwDbError('upsertSystemSettings', fbErr);
+        return;
+      }
+      throwDbError('upsertSystemSettings', error);
+    }
   },
 
   // ---------------- Facilities ----------------
@@ -1645,5 +1662,149 @@ export const supabaseDbService = {
       { onConflict: 'env_mode,id' }
     );
     if (error) throwDbError('appendAuditLog', error);
+  },
+
+  // ---------------- Concern Tickets ("Flag a Concern") ----------------
+  async listConcernTickets(
+    envMode: EnvironmentMode,
+    tenantId?: string
+  ): Promise<ConcernTicketRecord[]> {
+    const db = requireSupabaseAdminClient();
+    let query = db
+      .from('concern_tickets')
+      .select('*')
+      .eq('env_mode', envMode)
+      .order('created_at', { ascending: false });
+    if (tenantId) {
+      query = query.eq('tenant_id', tenantId);
+    }
+    const { data, error } = await query;
+    if (error) throwDbError('listConcernTickets', error);
+    return (data ?? []).map((row) => ({
+      id: String(row.id),
+      tenantId: String(row.tenant_id),
+      tenantName: String(row.tenant_name),
+      tenantEmail: String(row.tenant_email),
+      category: String(row.category),
+      message: String(row.message),
+      status: row.status === 'closed' ? 'closed' : 'open',
+      closedByRole:
+        row.closed_by_role === 'admin' || row.closed_by_role === 'tenant'
+          ? row.closed_by_role
+          : undefined,
+      closedByName: row.closed_by_name ? String(row.closed_by_name) : undefined,
+      createdAt: String(row.created_at),
+      closedAt: row.closed_at ? String(row.closed_at) : undefined,
+    }));
+  },
+
+  async getConcernTicketById(
+    envMode: EnvironmentMode,
+    ticketId: string
+  ): Promise<ConcernTicketRecord | null> {
+    const db = requireSupabaseAdminClient();
+    const { data, error } = await db
+      .from('concern_tickets')
+      .select('*')
+      .eq('env_mode', envMode)
+      .eq('id', ticketId)
+      .maybeSingle();
+    if (error) throwDbError('getConcernTicketById', error);
+    if (!data) return null;
+    return {
+      id: String(data.id),
+      tenantId: String(data.tenant_id),
+      tenantName: String(data.tenant_name),
+      tenantEmail: String(data.tenant_email),
+      category: String(data.category),
+      message: String(data.message),
+      status: data.status === 'closed' ? 'closed' : 'open',
+      closedByRole:
+        data.closed_by_role === 'admin' || data.closed_by_role === 'tenant'
+          ? data.closed_by_role
+          : undefined,
+      closedByName: data.closed_by_name ? String(data.closed_by_name) : undefined,
+      createdAt: String(data.created_at),
+      closedAt: data.closed_at ? String(data.closed_at) : undefined,
+    };
+  },
+
+  async createConcernTicket(
+    envMode: EnvironmentMode,
+    ticket: ConcernTicketRecord
+  ): Promise<ConcernTicketRecord> {
+    const db = requireSupabaseAdminClient();
+    const { data, error } = await db
+      .from('concern_tickets')
+      .insert({
+        env_mode: envMode,
+        id: ticket.id,
+        tenant_id: ticket.tenantId,
+        tenant_name: ticket.tenantName,
+        tenant_email: ticket.tenantEmail,
+        category: ticket.category,
+        message: ticket.message,
+        status: ticket.status,
+        created_at: ticket.createdAt,
+      })
+      .select('*')
+      .single();
+    if (error) throwDbError('createConcernTicket', error);
+    return {
+      id: String(data.id),
+      tenantId: String(data.tenant_id),
+      tenantName: String(data.tenant_name),
+      tenantEmail: String(data.tenant_email),
+      category: String(data.category),
+      message: String(data.message),
+      status: data.status === 'closed' ? 'closed' : 'open',
+      createdAt: String(data.created_at),
+    };
+  },
+
+  async closeConcernTicketByAdmin(
+    envMode: EnvironmentMode,
+    ticketId: string,
+    closedByName: string
+  ): Promise<ConcernTicketRecord | null> {
+    const db = requireSupabaseAdminClient();
+    const nowIso = new Date().toISOString();
+    const { data, error } = await db
+      .from('concern_tickets')
+      .update({
+        status: 'closed',
+        closed_by_role: 'admin',
+        closed_by_name: closedByName,
+        closed_at: nowIso,
+      })
+      .eq('env_mode', envMode)
+      .eq('id', ticketId)
+      .select('*')
+      .maybeSingle();
+    if (error) throwDbError('closeConcernTicketByAdmin', error);
+    if (!data) return null;
+    return {
+      id: String(data.id),
+      tenantId: String(data.tenant_id),
+      tenantName: String(data.tenant_name),
+      tenantEmail: String(data.tenant_email),
+      category: String(data.category),
+      message: String(data.message),
+      status: 'closed',
+      closedByRole: 'admin',
+      closedByName: String(data.closed_by_name),
+      createdAt: String(data.created_at),
+      closedAt: String(data.closed_at),
+    };
+  },
+
+  async deleteConcernTicket(envMode: EnvironmentMode, ticketId: string): Promise<void> {
+    const db = requireSupabaseAdminClient();
+    const { error } = await db
+      .from('concern_tickets')
+      .delete()
+      .eq('env_mode', envMode)
+      .eq('id', ticketId);
+    if (error) throwDbError('deleteConcernTicket', error);
   },
 };

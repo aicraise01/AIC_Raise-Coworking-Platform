@@ -108,7 +108,8 @@ export interface EmailDispatchLogEntry {
     | 'cancellation_received'
     | 'cancellation_approved'
     | 'cancellation_rejected'
-    | 'password_reset';
+    | 'password_reset'
+  | 'concern_submitted';
   subject: string;
   deliveryStatus: 'sent' | 'queued_preview' | 'failed';
   detail?: string;
@@ -264,8 +265,35 @@ export interface SystemSettings {
   defaultOperatingEnd: string;   // Default 18:00
   bookingIntervalMinutes: 30 | 60; // Default 30
   maxBookingHours: number;
+  concernNotificationEmail?: string;
   updatedAt: string;
   updatedBy: string;
+}
+
+export const DEFAULT_CONCERN_NOTIFICATION_EMAIL = 'srineshgopalakrishnan01@gmail.com';
+
+export const CONCERN_CATEGORIES = [
+  'Facility & Equipment',
+  'Booking Issue',
+  'Cleanliness & Maintenance',
+  'Wi-Fi & Utilities',
+  'Access & Security',
+  'Account & Access',
+  'Other / General',
+] as const;
+
+export interface ConcernTicketRecord {
+  id: string;
+  tenantId: string;
+  tenantName: string;
+  tenantEmail: string;
+  category: string;
+  message: string;
+  status: 'open' | 'closed';
+  closedByRole?: 'tenant' | 'admin';
+  closedByName?: string;
+  createdAt: string;
+  closedAt?: string;
 }
 
 export interface EnvironmentStorageTarget {

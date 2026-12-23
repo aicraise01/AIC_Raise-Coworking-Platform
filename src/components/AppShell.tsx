@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Link, NavLink, useNavigate } from 'react-router-dom';
+import { Link, NavLink, useLocation } from 'react-router-dom';
 import {
   Building2,
   CalendarClock,
@@ -7,27 +7,21 @@ import {
   CalendarX2,
   ClipboardList,
   FileBarChart2,
+  Flag,
   History,
   LayoutDashboard,
-  LogOut,
   Menu,
-  Settings,
-  ShieldCheck,
-  UserCheck,
+  UserRound,
   Users,
   X,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import { getCancellationRequestsForSession } from '../services/platformService';
 import {
-  getCancellationRequestsForSession,
-  getTenantRegistrationRequestsForAdmin,
-} from '../services/platformService';
-import {
-  fetchAdminRegistrationRequests,
   fetchBookingsBootstrap,
+  fetchConcernTickets,
   getInMemoryApiToken,
 } from '../services/emailClientService';
-import { TenantRegistrationRequestRecord } from '../types/booking';
 import { ThemeToggle } from './ThemeToggle';
 
 interface AppShellProps {
@@ -39,11 +33,11 @@ interface AppShellProps {
 }
 
 export function AppShell({ breadcrumb, title, subtitle, primaryAction, children }: AppShellProps) {
-  const { session, environment, logout } = useAuth();
-  const navigate = useNavigate();
+  const { session, environment } = useAuth();
+  const location = useLocation();
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [badgeTick, setBadgeTick] = useState(0);
-  const [remoteRequests, setRemoteRequests] = useState<TenantRegistrationRequestRecord[]>([]);
+  const [openConcerns, setOpenConcerns] = useState(0);
 
   useEffect(() => {
     const refresh = () => setBadgeTick((t) => t + 1);
@@ -62,9 +56,9 @@ export function AppShell({ breadcrumb, title, subtitle, primaryAction, children 
 
   useEffect(() => {
     if (!session || session.role !== 'admin' || !getInMemoryApiToken()) return;
-    void fetchAdminRegistrationRequests(environment).then((res) => {
-      if (res.ok && res.requests) {
-        setRemoteRequests(res.requests);
+    void fetchConcernTickets(environment).then((res) => {
+      if (res.ok && res.tickets) {
+        setOpenConcerns(res.tickets.filter((t) => t.status === 'open').length);
       }
     });
   }, [session, environment, badgeTick]);
@@ -73,15 +67,6 @@ export function AppShell({ breadcrumb, title, subtitle, primaryAction, children 
 
   void badgeTick;
   const isAdmin = session.role === 'admin';
-  const localRegistrations = isAdmin
-    ? getTenantRegistrationRequestsForAdmin(session).data ?? []
-    : [];
-  const mergedRegMap = new Map<string, TenantRegistrationRequestRecord>();
-  for (const r of localRegistrations) mergedRegMap.set(r.id, r);
-  for (const r of remoteRequests) mergedRegMap.set(r.id, r);
-  const pendingRegistrations = isAdmin
-    ? Array.from(mergedRegMap.values()).filter((r) => r.status === 'pending').length
-    : 0;
   const pendingCancellations = isAdmin
     ? getCancellationRequestsForSession(session).filter((r) => r.status === 'pending').length
     : 0;
@@ -99,21 +84,22 @@ export function AppShell({ breadcrumb, title, subtitle, primaryAction, children 
     { to: '/availability', label: 'Availability', icon: CalendarClock },
     { to: '/bookings/new', label: 'New Booking', icon: CalendarPlus },
     { to: '/my-bookings', label: 'My Bookings', icon: ClipboardList },
+    { to: '/concerns', label: 'Flag a Concern', icon: Flag },
   ];
 
   const adminNav: NavItem[] = [
     { to: '/admin', label: 'Dashboard', icon: LayoutDashboard, end: true },
     {
-      to: '/admin/registrations',
-      label: 'Tenant Registrations',
-      icon: UserCheck,
-      badgeCount: pendingRegistrations,
-    },
-    {
       to: '/admin/cancellations',
       label: 'Booking Cancellations',
       icon: CalendarX2,
       badgeCount: pendingCancellations,
+    },
+    {
+      to: '/admin/concerns',
+      label: 'Concerns',
+      icon: Flag,
+      badgeCount: openConcerns,
     },
     { to: '/availability', label: 'Availability', icon: CalendarClock },
     { to: '/bookings/new', label: 'New Booking', icon: CalendarPlus },
@@ -122,15 +108,12 @@ export function AppShell({ breadcrumb, title, subtitle, primaryAction, children 
     { to: '/admin/facilities', label: 'Facilities', icon: Building2 },
     { to: '/admin/reports', label: 'Reports', icon: FileBarChart2 },
     { to: '/admin/audit-logs', label: 'Audit Logs', icon: History },
-    { to: '/admin/settings', label: 'Settings', icon: Settings },
   ];
 
-  const navItems = isAdmin ? adminNav : tenantNav;
+  const settingsPath = isAdmin ? '/admin/settings' : '/settings';
+  const isSettingsActive = location.pathname.startsWith(settingsPath);
 
-  const handleSignOut = () => {
-    logout();
-    navigate('/login');
-  };
+  const navItems = isAdmin ? adminNav : tenantNav;
 
   const renderNavLinks = (onSelect?: () => void) => (
     <nav className="flex flex-col gap-1 px-3 py-4" aria-label="Workspace navigation">
@@ -194,40 +177,6 @@ export function AppShell({ breadcrumb, title, subtitle, primaryAction, children 
         </div>
 
         <div className="flex-1 overflow-y-auto">{renderNavLinks()}</div>
-
-        <div className="p-4 border-t border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/90">
-          <div className="flex items-start gap-2.5 mb-3">
-            <div className="w-8 h-8 rounded-lg bg-slate-900 dark:bg-blue-700 text-white flex items-center justify-center text-xs font-bold shrink-0">
-              {session.displayName
-                .split(' ')
-                .map((s) => s[0])
-                .slice(0, 2)
-                .join('')}
-            </div>
-            <div className="min-w-0">
-              <p className="text-sm font-semibold text-slate-900 dark:text-slate-100 truncate">
-                {session.displayName}
-              </p>
-              <p className="text-xs text-slate-500 dark:text-slate-400 truncate">
-                {session.organization}
-              </p>
-              <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 flex items-center gap-1">
-                {isAdmin && (
-                  <ShieldCheck className="w-3 h-3 text-blue-700 dark:text-blue-400 shrink-0" aria-hidden="true" />
-                )}
-                <span>{isAdmin ? 'Administrator' : 'Authorized Tenant'}</span>
-              </p>
-            </div>
-          </div>
-          <button
-            type="button"
-            onClick={handleSignOut}
-            className="w-full flex items-center justify-center gap-2 px-3 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-700 hover:text-slate-900 dark:hover:text-white transition-colors whitespace-nowrap"
-          >
-            <LogOut className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-            <span>Sign Out</span>
-          </button>
-        </div>
       </aside>
 
       {/* Mobile Navigation Drawer */}
@@ -259,27 +208,11 @@ export function AppShell({ breadcrumb, title, subtitle, primaryAction, children 
             <div className="flex-1 overflow-y-auto">
               {renderNavLinks(() => setMobileNavOpen(false))}
             </div>
-            <div className="p-4 border-t border-slate-200 dark:border-slate-800 space-y-3">
+            <div className="p-4 border-t border-slate-200 dark:border-slate-800">
               <div className="flex items-center justify-between">
                 <span className="text-xs font-medium text-slate-600 dark:text-slate-300">Theme</span>
                 <ThemeToggle />
               </div>
-              <div>
-                <p className="text-sm font-semibold text-slate-900 dark:text-slate-100 truncate">
-                  {session.displayName}
-                </p>
-                <p className="text-xs text-slate-500 dark:text-slate-400 truncate">
-                  {session.organization}
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={handleSignOut}
-                className="w-full flex items-center justify-center gap-2 px-3 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-700"
-              >
-                <LogOut className="w-3.5 h-3.5" aria-hidden="true" />
-                <span>Sign Out</span>
-              </button>
             </div>
           </aside>
         </div>
@@ -307,6 +240,18 @@ export function AppShell({ breadcrumb, title, subtitle, primaryAction, children 
             </span>
             <ThemeToggle />
             {primaryAction}
+            <Link
+              to={settingsPath}
+              aria-label="Account and Settings"
+              title="Account & Settings"
+              className={`inline-flex items-center justify-center w-9 h-9 rounded-full border transition-colors shrink-0 ${
+                isSettingsActive
+                  ? 'bg-blue-700 border-blue-700 text-white'
+                  : 'bg-slate-100 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-200 dark:hover:bg-slate-700 hover:text-slate-900 dark:hover:text-white'
+              }`}
+            >
+              <UserRound className="w-4 h-4" aria-hidden="true" />
+            </Link>
           </div>
         </header>
 

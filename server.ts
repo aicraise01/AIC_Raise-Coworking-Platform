@@ -9,10 +9,7 @@ import {
   handleBookingsRoute,
   handleNotificationsRoute,
 } from './server/apiHandlers.js';
-import {
-  CONTROLLED_STARTUP_ACCESS_ENABLED,
-  isAuthorizedStartupEmail,
-} from './server/authorizedStartups.js';
+import { CONTROLLED_STARTUP_ACCESS_ENABLED } from './server/authorizedStartups.js';
 import { verifySessionToken } from './server/securityCore.js';
 import { isSupabaseConfigured, testSupabaseConnectivity } from './server/supabaseClient.js';
 import { supabaseDbService } from './server/supabaseDbService.js';
@@ -243,12 +240,6 @@ async function startServer() {
     if (!claims) {
       res.status(401).json({
         error: 'Sign in with a valid tenant or administrator account to use Sentri AI.',
-      });
-      return;
-    }
-    if (claims.role === 'tenant' && CONTROLLED_STARTUP_ACCESS_ENABLED && !isAuthorizedStartupEmail(claims.email)) {
-      res.status(403).json({
-        error: 'Access restricted to authorized AIC RAISE startup accounts.',
       });
       return;
     }

@@ -278,12 +278,6 @@ export function AdminReportsPage() {
         {exportError && (
           <div className="p-3.5 rounded-lg bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-800 text-xs text-rose-900 dark:text-rose-200 flex flex-wrap items-center justify-between gap-2">
             <span>{exportError}</span>
-            <Link
-              to="/admin/settings/storage"
-              className="font-semibold underline text-rose-900 dark:text-rose-200 whitespace-nowrap"
-            >
-              Open Google Drive Storage Settings
-            </Link>
           </div>
         )}
 

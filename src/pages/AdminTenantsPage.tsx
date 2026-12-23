@@ -1,16 +1,17 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
-import { Edit3, Power, Search, UserCheck } from 'lucide-react';
+import { CheckCircle2, Edit3, Plus, Power, Search } from 'lucide-react';
 import { AppShell } from '../components/AppShell';
 import { AccountStatusLabel } from '../components/StatusText';
 import { useAuth } from '../context/AuthContext';
 import {
+  createTenantAccount,
   getTenantsForAdmin,
   isDeploymentLockedOnClient,
   setTenantStatus,
   updateTenantAccount,
 } from '../services/platformService';
 import {
+  createTenantOnServer,
   fetchAdminTenants,
   fetchBookingsBootstrap,
   getInMemoryApiToken,
@@ -26,7 +27,7 @@ export function AdminTenantsPage() {
   const [query, setQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | TenantStatus>('all');
 
-  const [modalMode, setModalMode] = useState<'edit' | null>(null);
+  const [modalMode, setModalMode] = useState<'create' | 'edit' | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [companyName, setCompanyName] = useState('');
   const [contactName, setContactName] = useState('');
@@ -36,8 +37,10 @@ export function AdminTenantsPage() {
   const [password, setPassword] = useState('');
   const [cabinNumber, setCabinNumber] = useState('');
   const [cohort, setCohort] = useState('Cohort 2026');
+  const [requirePasswordChange, setRequirePasswordChange] = useState(true);
   const [formError, setFormError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [successBanner, setSuccessBanner] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
@@ -83,6 +86,22 @@ export function AdminTenantsPage() {
 
   if (!session || session.role !== 'admin') return null;
 
+  const openCreateModal = () => {
+    setModalMode('create');
+    setEditingId(null);
+    setCompanyName('');
+    setContactName('');
+    setPhoneNumber('');
+    setEmail('');
+    setUsername('');
+    setPassword('');
+    setCabinNumber('');
+    setCohort('Cohort 2026');
+    setRequirePasswordChange(true);
+    setFormError(null);
+    setSuccessBanner(null);
+  };
+
   const openEditModal = (t: TenantAccount) => {
     setModalMode('edit');
     setEditingId(t.id);
@@ -95,17 +114,39 @@ export function AdminTenantsPage() {
     setCabinNumber(t.cabinNumber);
     setCohort(t.cohort);
     setFormError(null);
+    setSuccessBanner(null);
   };
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     setFormError(null);
     setActionError(null);
+    setSuccessBanner(null);
     setSubmitting(true);
 
     try {
       if (getInMemoryApiToken()) {
-        if (modalMode === 'edit' && editingId) {
+        if (modalMode === 'create') {
+          const res = await createTenantOnServer({
+            companyName,
+            contactName,
+            phoneNumber,
+            email,
+            username,
+            password,
+            cabinNumber,
+            cohort,
+            mustChangePassword: requirePasswordChange,
+            environment,
+          });
+          if (!res.ok || !res.tenant) {
+            setFormError(res.error ?? 'Failed to register startup.');
+            return;
+          }
+          setSuccessBanner(
+            `Registered "${res.tenant.companyName}" (${res.tenant.email} · username: ${res.tenant.username}). They can now sign in.`
+          );
+        } else if (modalMode === 'edit' && editingId) {
           const res = await updateTenantOnServer({
             id: editingId,
             companyName,
@@ -133,7 +174,23 @@ export function AdminTenantsPage() {
         return;
       }
 
-      if (modalMode === 'edit' && editingId) {
+      if (modalMode === 'create') {
+        const res = createTenantAccount(session, {
+          companyName,
+          contactName,
+          phoneNumber,
+          email,
+          username: username || companyName.toLowerCase().replace(/[^a-z0-9]+/g, '').slice(0, 12),
+          password,
+          cabinNumber,
+          cohort,
+        });
+        if (!res.ok || !res.data) {
+          setFormError(res.error ?? 'Failed to register startup.');
+          return;
+        }
+        setSuccessBanner(`Registered "${res.data.companyName}" (${res.data.email}).`);
+      } else if (modalMode === 'edit' && editingId) {
         const res = updateTenantAccount(session, {
           id: editingId,
           companyName,
@@ -218,17 +275,37 @@ export function AdminTenantsPage() {
             ))}
           </div>
 
-          <div className="relative w-full sm:w-72">
-            <Search className="w-4 h-4 text-slate-400 dark:text-slate-500 absolute left-3 top-2.5" aria-hidden="true" />
-            <input
-              type="text"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder="Search startup, ID, phone, Gmail..."
-              className="w-full pl-9 pr-3 py-2 text-xs bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 border border-slate-200 dark:border-slate-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600"
-            />
+          <div className="flex flex-col sm:flex-row sm:items-center gap-2.5 w-full sm:w-auto">
+            <div className="relative w-full sm:w-72">
+              <Search className="w-4 h-4 text-slate-400 dark:text-slate-500 absolute left-3 top-2.5" aria-hidden="true" />
+              <input
+                type="text"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="Search startup, ID, phone, Gmail..."
+                className="w-full pl-9 pr-3 py-2 text-xs bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 border border-slate-200 dark:border-slate-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600"
+              />
+            </div>
+            <button
+              type="button"
+              onClick={openCreateModal}
+              className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-blue-700 rounded-lg hover:bg-blue-800 transition-colors whitespace-nowrap shrink-0"
+            >
+              <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>Register Startup</span>
+            </button>
           </div>
         </div>
+
+        {successBanner && (
+          <div
+            role="status"
+            className="mx-4 mt-4 p-3 rounded-lg bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-800 text-xs text-emerald-900 dark:text-emerald-200 flex items-center gap-2"
+          >
+            <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" aria-hidden="true" />
+            <span>{successBanner}</span>
+          </div>
+        )}
 
         {actionError && (
           <div
@@ -290,28 +367,18 @@ export function AdminTenantsPage() {
                         <Edit3 className="w-3.5 h-3.5" aria-hidden="true" />
                         <span>Edit</span>
                       </button>
-                      {t.status === 'pending_approval' || t.status === 'rejected' ? (
-                        <Link
-                          to="/admin/registrations"
-                          className="inline-flex items-center gap-1 text-xs font-semibold text-amber-700 dark:text-amber-400 hover:underline"
-                        >
-                          <UserCheck className="w-3.5 h-3.5" aria-hidden="true" />
-                          <span>Review Request</span>
-                        </Link>
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={() => handleToggleStatus(t)}
-                          className={`inline-flex items-center gap-1 text-xs font-semibold ${
-                            t.status === 'active'
-                              ? 'text-amber-700 dark:text-amber-400 hover:text-amber-900 dark:hover:text-amber-300'
-                              : 'text-emerald-700 dark:text-emerald-400 hover:text-emerald-900 dark:hover:text-emerald-300'
-                          }`}
-                        >
-                          <Power className="w-3.5 h-3.5" aria-hidden="true" />
-                          <span>{t.status === 'active' ? 'Deactivate' : 'Activate'}</span>
-                        </button>
-                      )}
+                      <button
+                        type="button"
+                        onClick={() => handleToggleStatus(t)}
+                        className={`inline-flex items-center gap-1 text-xs font-semibold ${
+                          t.status === 'active'
+                            ? 'text-amber-700 dark:text-amber-400 hover:text-amber-900 dark:hover:text-amber-300'
+                            : 'text-emerald-700 dark:text-emerald-400 hover:text-emerald-900 dark:hover:text-emerald-300'
+                        }`}
+                      >
+                        <Power className="w-3.5 h-3.5" aria-hidden="true" />
+                        <span>{t.status === 'active' ? 'Deactivate' : 'Activate'}</span>
+                      </button>
                     </td>
                   </tr>
                 ))}
@@ -321,16 +388,24 @@ export function AdminTenantsPage() {
         )}
       </div>
 
-      {/* Edit Modal */}
+      {/* Create / Edit Modal */}
       {modalMode && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 dark:bg-black/70 p-4">
           <form
             onSubmit={handleSave}
             className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl max-w-lg w-full p-6 space-y-4"
           >
-            <h2 className="font-display text-lg font-bold text-slate-900 dark:text-slate-100">
-              Edit Startup
-            </h2>
+            <div>
+              <h2 className="font-display text-lg font-bold text-slate-900 dark:text-slate-100">
+                {modalMode === 'create' ? 'Register New Startup' : 'Edit Startup'}
+              </h2>
+              {modalMode === 'create' && (
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                  The startup will be activated immediately and allowed to sign in with the email
+                  and temporary password below.
+                </p>
+              )}
+            </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
               <div>
@@ -389,12 +464,11 @@ export function AdminTenantsPage() {
                 </label>
                 <input
                   type="text"
-                  required
-                  disabled={modalMode === 'edit'}
-                  value={username}
+                  disabled
+                  value={modalMode === 'create' ? '' : username}
                   onChange={(e) => setUsername(e.target.value)}
-                  placeholder="startup.id"
-                  className="w-full px-3 py-2 text-sm bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 border border-slate-300 dark:border-slate-700 rounded-lg disabled:bg-slate-100 dark:disabled:bg-slate-800 disabled:text-slate-500 dark:disabled:text-slate-400 font-mono"
+                  placeholder={modalMode === 'create' ? 'Auto-generated from name' : 'startup.id'}
+                  className="w-full px-3 py-2 text-sm bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 border border-slate-300 dark:border-slate-700 rounded-lg font-mono cursor-not-allowed"
                 />
               </div>
               <div>
@@ -425,16 +499,31 @@ export function AdminTenantsPage() {
               </div>
               <div>
                 <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                  New Password (optional)
+                  {modalMode === 'create' ? 'Temporary Password (min 6 chars)' : 'New Password (optional)'}
                 </label>
                 <input
                   type="password"
+                  required={modalMode === 'create'}
+                  minLength={modalMode === 'create' ? 6 : undefined}
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
+                  placeholder={modalMode === 'create' ? 'Assign initial password' : 'Leave blank to keep'}
                   className="w-full px-3 py-2 text-sm bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 border border-slate-300 dark:border-slate-700 rounded-lg font-mono"
                 />
               </div>
             </div>
+
+            {modalMode === 'create' && (
+              <label className="flex items-center gap-2 text-xs text-slate-700 dark:text-slate-300 select-none cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={requirePasswordChange}
+                  onChange={(e) => setRequirePasswordChange(e.target.checked)}
+                  className="rounded border-slate-300 dark:border-slate-600 text-blue-700 focus:ring-blue-600"
+                />
+                <span>Require startup to change password on first sign-in</span>
+              </label>
+            )}
 
             {formError && <p className="text-xs text-rose-700 dark:text-rose-400">{formError}</p>}
 
@@ -451,7 +540,13 @@ export function AdminTenantsPage() {
                 disabled={submitting}
                 className="px-4 py-2 text-xs font-semibold text-white bg-blue-700 rounded-lg hover:bg-blue-800 disabled:opacity-60"
               >
-                {submitting ? 'Saving...' : 'Update'}
+                {submitting
+                  ? modalMode === 'create'
+                    ? 'Registering...'
+                    : 'Saving...'
+                  : modalMode === 'create'
+                    ? 'Register Startup'
+                    : 'Update'}
               </button>
             </div>
           </form>

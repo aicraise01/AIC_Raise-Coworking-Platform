@@ -5,6 +5,7 @@ import {
   BookingConflictSummary,
   BookingRecord,
   CancellationRequestRecord,
+  ConcernTicketRecord,
   EmailDispatchLogEntry,
   EnvironmentMode,
   Facility,
@@ -811,6 +812,7 @@ export async function createTenantOnServer(payload: {
   cabinNumber: string;
   cohort: string;
   companyType?: string;
+  mustChangePassword?: boolean;
   environment: EnvironmentMode;
 }): Promise<{ ok: boolean; tenant?: TenantAccount; error?: string }> {
   if (!memoryApiToken) return { ok: false, error: 'Administrator session missing.' };
@@ -1363,6 +1365,7 @@ export async function updateSystemSettingsOnServer(payload: {
   bookingIntervalMinutes: 30 | 60;
   maxBookingHours: number;
   applyHoursToAllFacilities: boolean;
+  concernNotificationEmail?: string;
   environment: EnvironmentMode;
 }): Promise<{
   ok: boolean;
@@ -1602,5 +1605,96 @@ export async function fetchEmailProviderStatus(): Promise<{
     };
   } catch {
     return { configured: false, provider: 'preview' };
+  }
+}
+
+export async function fetchConcernTickets(
+  environment: EnvironmentMode
+): Promise<{ ok: boolean; tickets?: ConcernTicketRecord[]; error?: string }> {
+  if (!memoryApiToken) return { ok: false, error: 'Authentication session missing.' };
+  try {
+    const res = await fetch(`/api/bookings/concerns?env=${encodeURIComponent(environment)}`, {
+      method: 'GET',
+      headers: authHeaders(),
+      cache: 'no-store',
+    });
+    const data = (await res.json().catch(() => ({}))) as {
+      ok?: boolean;
+      tickets?: ConcernTicketRecord[];
+      error?: string;
+    };
+    if (!res.ok || !data.ok) {
+      return { ok: false, error: data.error ?? 'Unable to load concern tickets.' };
+    }
+    return { ok: true, tickets: data.tickets ?? [] };
+  } catch {
+    return { ok: false, error: 'Network error loading concern tickets.' };
+  }
+}
+
+export async function createConcernTicketOnServer(payload: {
+  category: string;
+  message: string;
+  environment: EnvironmentMode;
+}): Promise<{
+  ok: boolean;
+  ticket?: ConcernTicketRecord;
+  emailDeliveryStatus?: 'sent' | 'queued_preview' | 'failed';
+  error?: string;
+}> {
+  if (!memoryApiToken) return { ok: false, error: 'Authentication session missing.' };
+  try {
+    const res = await fetch('/api/bookings/create-concern', {
+      method: 'POST',
+      headers: authHeaders(),
+      body: JSON.stringify(payload),
+    });
+    const data = (await res.json().catch(() => ({}))) as {
+      ok?: boolean;
+      ticket?: ConcernTicketRecord;
+      emailResult?: { deliveryStatus?: 'sent' | 'queued_preview' | 'failed' };
+      error?: string;
+    };
+    if (!res.ok || !data.ok || !data.ticket) {
+      return { ok: false, error: data.error ?? 'Unable to submit concern ticket.' };
+    }
+    return {
+      ok: true,
+      ticket: data.ticket,
+      emailDeliveryStatus: data.emailResult?.deliveryStatus,
+    };
+  } catch {
+    return { ok: false, error: 'Network error submitting concern ticket.' };
+  }
+}
+
+export async function closeConcernTicketOnServer(payload: {
+  ticketId: string;
+  environment: EnvironmentMode;
+}): Promise<{
+  ok: boolean;
+  deleted?: boolean;
+  ticket?: ConcernTicketRecord | null;
+  error?: string;
+}> {
+  if (!memoryApiToken) return { ok: false, error: 'Authentication session missing.' };
+  try {
+    const res = await fetch('/api/bookings/close-concern', {
+      method: 'POST',
+      headers: authHeaders(),
+      body: JSON.stringify(payload),
+    });
+    const data = (await res.json().catch(() => ({}))) as {
+      ok?: boolean;
+      deleted?: boolean;
+      ticket?: ConcernTicketRecord | null;
+      error?: string;
+    };
+    if (!res.ok || !data.ok) {
+      return { ok: false, error: data.error ?? 'Unable to close concern ticket.' };
+    }
+    return { ok: true, deleted: data.deleted, ticket: data.ticket };
+  } catch {
+    return { ok: false, error: 'Network error closing concern ticket.' };
   }
 }

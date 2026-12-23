@@ -9,25 +9,23 @@ import {
 } from 'lucide-react';
 import { AppShell } from '../components/AppShell';
 import { BookingStatusLabel } from '../components/StatusText';
-import { AdminRegistrationRequestsPanel } from '../components/AdminRegistrationRequestsPanel';
 import { AdminCancellationRequestsPanel } from '../components/AdminCancellationRequestsPanel';
+import { AdminConcernsPanel } from '../components/AdminConcernsPanel';
 import { useAuth } from '../context/AuthContext';
 import {
   getAuditLogsForAdmin,
   getBookingsForSession,
   getCancellationRequestsForSession,
   getFacilities,
-  getTenantRegistrationRequestsForAdmin,
   getTenantsForAdmin,
 } from '../services/platformService';
 import {
   fetchAdminAuditLogs,
-  fetchAdminRegistrationRequests,
   fetchAdminTenants,
   fetchBookingsBootstrap,
   getInMemoryApiToken,
 } from '../services/emailClientService';
-import { AuditLogEntry, TenantAccount, TenantRegistrationRequestRecord } from '../types/booking';
+import { AuditLogEntry, TenantAccount } from '../types/booking';
 import {
   formatReadableDate,
   formatTime12h,
@@ -38,7 +36,6 @@ import {
 export function AdminDashboardPage() {
   const { session, environment } = useAuth();
   const [refreshTick, setRefreshTick] = useState(0);
-  const [remoteRequests, setRemoteRequests] = useState<TenantRegistrationRequestRecord[]>([]);
   const [remoteAuditLogs, setRemoteAuditLogs] = useState<AuditLogEntry[]>([]);
   const [remoteTenants, setRemoteTenants] = useState<TenantAccount[]>([]);
 
@@ -59,9 +56,6 @@ export function AdminDashboardPage() {
 
   useEffect(() => {
     if (!session || session.role !== 'admin' || !getInMemoryApiToken()) return;
-    void fetchAdminRegistrationRequests(environment).then((res) => {
-      if (res.ok && res.requests) setRemoteRequests(res.requests);
-    });
     void fetchAdminAuditLogs(environment).then((res) => {
       if (res.ok && res.logs) setRemoteAuditLogs(res.logs);
     });
@@ -81,13 +75,7 @@ export function AdminDashboardPage() {
   for (const t of remoteTenants) tenantMergeMap.set(t.id, t);
   const tenants = Array.from(tenantMergeMap.values());
   const localAuditLogs = getAuditLogsForAdmin(session).data ?? [];
-  const localRegistrationRequests = getTenantRegistrationRequestsForAdmin(session).data ?? [];
   const cancellationRequests = getCancellationRequestsForSession(session);
-
-  const regMap = new Map<string, TenantRegistrationRequestRecord>();
-  for (const r of localRegistrationRequests) regMap.set(r.id, r);
-  for (const r of remoteRequests) regMap.set(r.id, r);
-  const registrationRequests = Array.from(regMap.values());
 
   const auditMap = new Map<string, AuditLogEntry>();
   for (const l of localAuditLogs) auditMap.set(l.id, l);
@@ -96,7 +84,6 @@ export function AdminDashboardPage() {
     b.timestamp.localeCompare(a.timestamp)
   );
 
-  const pendingRegistrations = registrationRequests.filter((r) => r.status === 'pending').length;
   const pendingCancellations = cancellationRequests.filter((r) => r.status === 'pending').length;
 
   const tenantMap = new Map(tenants.map((t) => [t.id, t]));
@@ -120,7 +107,7 @@ export function AdminDashboardPage() {
     >
       <div className="space-y-6">
         {/* KPI Strip */}
-        <section className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+        <section className="grid grid-cols-1 sm:grid-cols-3 gap-4">
           <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5">
             <p className="text-xs text-slate-500 dark:text-slate-400">Today</p>
             <p className="font-display text-3xl font-bold text-slate-900 dark:text-slate-100 mt-1 tabular-nums">
@@ -137,18 +124,6 @@ export function AdminDashboardPage() {
             </p>
           </div>
           <Link
-            to="/admin/registrations"
-            className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 hover:border-blue-400 dark:hover:border-blue-500 transition-colors"
-          >
-            <p className="text-xs text-slate-500 dark:text-slate-400">Pending Registrations</p>
-            <p className="font-display text-3xl font-bold text-slate-900 dark:text-slate-100 mt-1 tabular-nums">
-              {pendingRegistrations}
-            </p>
-            <p className="text-[11px] text-blue-700 dark:text-blue-400 mt-1 font-medium">
-              Open Section A →
-            </p>
-          </Link>
-          <Link
             to="/admin/cancellations"
             className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 hover:border-blue-400 dark:hover:border-blue-500 transition-colors"
           >
@@ -157,7 +132,7 @@ export function AdminDashboardPage() {
               {pendingCancellations}
             </p>
             <p className="text-[11px] text-blue-700 dark:text-blue-400 mt-1 font-medium">
-              Open Section B →
+              Review Requests →
             </p>
           </Link>
         </section>
@@ -196,20 +171,7 @@ export function AdminDashboardPage() {
           </Link>
         </section>
 
-        {/* SECTION A – INDEPENDENT TENANT REGISTRATION REQUESTS */}
-        <div className="space-y-2">
-          <div className="flex items-center justify-end">
-            <Link
-              to="/admin/registrations"
-              className="text-xs font-semibold text-blue-700 dark:text-blue-400 hover:underline"
-            >
-              Open Dedicated Tenant Registration View →
-            </Link>
-          </div>
-          <AdminRegistrationRequestsPanel compact onUpdated={() => setRefreshTick((t) => t + 1)} />
-        </div>
-
-        {/* SECTION B – INDEPENDENT BOOKING CANCELLATION REQUESTS */}
+        {/* Booking Cancellation Requests */}
         <div className="space-y-2">
           <div className="flex items-center justify-end">
             <Link
@@ -221,6 +183,9 @@ export function AdminDashboardPage() {
           </div>
           <AdminCancellationRequestsPanel compact onUpdated={() => setRefreshTick((t) => t + 1)} />
         </div>
+
+        {/* Startup Concern Tickets */}
+        <AdminConcernsPanel />
 
         {/* Today's Bookings + Activity */}
         <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
